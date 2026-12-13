@@ -1,3 +1,6 @@
+import base64
+import hashlib
+import hmac
 import json
 import os
 import sys
@@ -9,6 +12,7 @@ from subprocess import CompletedProcess
 
 sys.path.insert(0, str(Path(__file__).parents[1]))
 os.environ["API_KEY"] = "test-secret"
+os.environ["TOKEN_SECRET"] = "test-token-secret"
 os.environ["JOB_ROOT"] = tempfile.mkdtemp(prefix="ghidra-test-")
 
 import app as api
@@ -22,6 +26,22 @@ class ApiUnitTests(unittest.TestCase):
         self.assertTrue(api._authorized("test-secret"))
         self.assertFalse(api._authorized("wrong"))
         self.assertFalse(api._authorized(None))
+
+    def test_scoped_tokens_are_signed_expiring_and_single_use(self):
+        payload = {
+            "exp": int(api.time.time()) + 120,
+            "scope": "upload",
+            "nonce": "single-use-test-nonce",
+        }
+        encoded = base64.urlsafe_b64encode(json.dumps(payload).encode()).decode().rstrip("=")
+        signature = hmac.new(
+            b"test-token-secret", encoded.encode("ascii"), hashlib.sha256
+        ).digest()
+        signed = base64.urlsafe_b64encode(signature).decode().rstrip("=")
+        bearer = "Bearer " + encoded + "." + signed
+        self.assertTrue(api._authorized(bearer, "upload"))
+        self.assertFalse(api._authorized(bearer, "upload"))
+        self.assertFalse(api._authorized(bearer, "read:00000000-0000-4000-8000-000000000000"))
 
     def test_filename_is_sanitized(self):
         self.assertEqual(api._clean_name("../../hello world.exe"), "hello_world.exe")
