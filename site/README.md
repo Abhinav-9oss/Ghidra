@@ -25,7 +25,7 @@ Selected file bytes are read in the browser tab and are not uploaded by this app
 
 ## Optional full-engine backend
 
-The repository also includes an optional Docker-based Ghidra Headless API under `backend/`. It uses the official Ghidra 12.2 distribution and JDK 25, with bounded analysis jobs and a structured exporter for functions, symbols, memory blocks, instructions, and decompiler output. See `backend/README.md` for setup. This service is not currently hosted or connected to the public browser UI; it requires a separate machine/container with at least 6 GB memory available.
+The workspace includes a Full Ghidra tab that can connect to an optional Docker-based Ghidra Headless API under `backend/`. It uses the official Ghidra 12.2 distribution and JDK 25, with bounded analysis jobs and a structured exporter for functions, symbols, memory blocks, instructions, and decompiler output. See `backend/README.md` for setup. The browser integration is ready, but the service is not currently hosted or configured; it requires a separate machine/container with at least 6 GB memory available and Vercel environment variables.
 
 ## Important scope
 
