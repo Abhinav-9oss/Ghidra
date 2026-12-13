@@ -102,7 +102,13 @@ def _check_upload_rate(client_ip: str) -> None:
     now = time.time()
     cutoff = now - 3600
     with _lock:
-        attempts = [stamp for stamp in _upload_attempts.get(client_ip, []) if stamp > cutoff]
+        for known_ip, known_attempts in list(_upload_attempts.items()):
+            valid = [stamp for stamp in known_attempts if stamp > cutoff]
+            if valid:
+                _upload_attempts[known_ip] = valid
+            else:
+                _upload_attempts.pop(known_ip, None)
+        attempts = _upload_attempts.get(client_ip, [])
         if len(attempts) >= MAX_UPLOADS_PER_HOUR:
             raise HTTPException(status_code=429, detail="Upload rate limit reached. Try again later.")
         attempts.append(now)
