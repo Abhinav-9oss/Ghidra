@@ -133,9 +133,9 @@ test("engine endpoint returns unavailable when the backend is unhealthy", async 
 
 test("website inline JavaScript parses and key workspace controls exist", () => {
   const html = fs.readFileSync(path.join(siteRoot, "index.html"), "utf8");
-  const scriptTags = [...html.matchAll(/<script\\b([^>]*)>([\\s\\S]*?)<\\/script>/gi)];
+  const scriptTags = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)];
   const inlineScripts = scriptTags.filter(([, attributes, body]) =>
-    !/\\bsrc\\s*=/.test(attributes) && body.trim()
+    !/\bsrc\s*=/.test(attributes) && body.trim()
   );
 
   assert.ok(inlineScripts.length > 0, "expected at least one inline application script");
