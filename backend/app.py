@@ -156,10 +156,12 @@ def startup() -> None:
 
 @app.get("/health")
 def health() -> dict[str, Any]:
+    if not ANALYZE_HEADLESS.is_file():
+        raise HTTPException(status_code=503, detail="Ghidra Headless is not installed.")
     return {
         "status": "ok",
         "engine": "Ghidra Headless",
-        "ghidra_installed": ANALYZE_HEADLESS.is_file(),
+        "ghidra_installed": True,
         "api_key_configured": bool(API_KEY),
     }
 
