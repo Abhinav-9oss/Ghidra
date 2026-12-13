@@ -181,7 +181,7 @@ def _run_analysis(job_id: str, original_name: str, payload: bytes) -> None:
         if not output.is_file():
             diagnostic = ""
             if os.getenv("GHIDRA_DEBUG_LOGS") == "1":
-                diagnostic = "\\nHeadless log tail:\\n" + log_tail[-8000:]
+                diagnostic = "\nHeadless log tail:\n" + log_tail[-8000:]
             raise RuntimeError(
                 "Ghidra completed without producing its structured result." + diagnostic
             )
