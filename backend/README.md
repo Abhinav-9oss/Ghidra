@@ -1,0 +1,51 @@
+# Ghidra Headless API
+
+This optional backend runs the official Ghidra 12.2 Headless Analyzer in a separate container. It is not a Vercel Function: the engine needs a full JDK 25 runtime, native libraries, substantial memory, and disk for its distribution and temporary analysis projects.
+
+## Requirements
+
+- Docker Engine + Docker Compose.
+- 6 GB memory available to the container (Ghidra documents 4 GB minimum).
+- A private API key and an explicit CORS origin list.
+
+## Start
+
+From the repository root:
+
+~~~bash
+export GHIDRA_API_KEY="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
+export GHIDRA_CORS_ORIGINS="https://ghidra-site-ten.vercel.app"
+docker compose up --build -d
+~~~
+
+The first build downloads the official 12.2 public release archive and verifies its SHA-256 digest before extraction. It is a large download. The service listens only on 127.0.0.1:8000 by default; place an authenticated HTTPS reverse proxy in front before exposing it to a network.
+
+## API
+
+All version 1 endpoints require the X-API-Key header.
+
+- GET /health — service and engine readiness.
+- POST /v1/analyses — multipart field file; returns HTTP 202 and a job ID.
+- GET /v1/analyses/{id} — queued/running/completed/failed status and structured results.
+- DELETE /v1/analyses/{id} — remove a completed or failed result.
+
+The default upload limit is 64 MiB, analysis timeout 180 seconds, one analysis at a time, and result limit 16 MiB. Temporary input and project files are deleted after processing. Job results are held in memory and expire after one hour; this initial backend does not claim durable project storage.
+
+The exporter returns bounded memory-block, function, symbol, instruction, and decompiler data. It does not expose arbitrary Ghidra scripting or command execution through the API.
+
+## Security model
+
+- Ghidra is invoked with a fixed argument array (no shell interpolation).
+- Uploaded files are never executed by the API.
+- File names are reduced to a safe basename; server paths are generated independently.
+- Uploads and result payloads have explicit limits.
+- A single worker prevents concurrent memory exhaustion.
+- API-key authentication is mandatory; the compose port is loopback-only by default.
+- Container runs as a non-root user, read-only root filesystem, dropped Linux capabilities, no-new-privileges, bounded memory/CPU/PIDs, and temporary filesystem.
+- Do not expose this service publicly without HTTPS, rate limiting, key rotation, monitoring, and persistent storage design.
+
+## Version and compatibility
+
+Ghidra 12.2 requires JDK 25. The image pins the public release archive and validates its published SHA-256 before use. Review upstream security advisories and upgrade the pinned release deliberately.
+
+This backend is optional and is not yet connected to the public browser UI. It is a deployable integration foundation, not a claim that the public site now has full desktop-Ghidra parity.
