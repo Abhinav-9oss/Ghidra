@@ -1,12 +1,13 @@
 // Headless post-script that exports a bounded structured analysis snapshot.
 import ghidra.app.decompiler.DecompInterface;
 import ghidra.app.decompiler.DecompileResults;
+import ghidra.app.script.GhidraScript;
 import ghidra.program.model.address.Address;
 import ghidra.program.model.listing.Function;
 import ghidra.program.model.listing.FunctionIterator;
 import ghidra.program.model.listing.Instruction;
 import ghidra.program.model.listing.InstructionIterator;
-import ghidra.program.model.listing.MemoryBlock;
+import ghidra.program.model.mem.MemoryBlock;
 import ghidra.program.model.symbol.Symbol;
 import ghidra.program.model.symbol.SymbolIterator;
 import java.nio.charset.StandardCharsets;
@@ -43,6 +44,7 @@ public class WebAnalysisExport extends GhidraScript {
         return a == null ? "" : a.toString();
     }
 
+    @Override
     public void run() throws Exception {
         String[] args = getScriptArgs();
         if (args == null || args.length != 1) {
@@ -124,8 +126,8 @@ public class WebAnalysisExport extends GhidraScript {
         json.append("],\"truncated\":{")
             .append("\"memoryBlocks\":").append(currentProgram.getMemory().getBlocks().length > MAX_BLOCKS).append(',')
             .append("\"functions\":").append(currentProgram.getFunctionManager().getFunctionCount() > MAX_FUNCTIONS).append(',')
-            .append("\"symbols\":").append(count >= MAX_SYMBOLS).append(',')
-            .append("\"instructions\":").append(count >= MAX_INSTRUCTIONS)
+            .append("\"symbols\":").append(symbols.hasNext()).append(',')
+            .append("\"instructions\":").append(instructions.hasNext())
             .append("}}");
 
         Files.writeString(Path.of(args[0]), json.toString(), StandardCharsets.UTF_8);
