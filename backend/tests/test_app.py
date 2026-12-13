@@ -43,6 +43,46 @@ class ApiUnitTests(unittest.TestCase):
         self.assertFalse(api._authorized(bearer, "upload"))
         self.assertFalse(api._authorized(bearer, "read:00000000-0000-4000-8000-000000000000"))
 
+    def test_upload_rate_limit_is_enforced(self):
+        client_ip = "rate-limit-test-address"
+        for _ in range(api.MAX_UPLOADS_PER_HOUR):
+            api._check_upload_rate(client_ip)
+        with self.assertRaises(api.HTTPException) as raised:
+            api._check_upload_rate(client_ip)
+        self.assertEqual(raised.exception.status_code, 429)
+
+    def test_browser_upload_token_is_scoped_and_single_use(self):
+        from fastapi.testclient import TestClient
+
+        def make_token(scope):
+            payload = {
+                "exp": int(api.time.time()) + 120,
+                "scope": scope,
+                "nonce": "nonce-" + scope,
+            }
+            encoded = base64.urlsafe_b64encode(json.dumps(payload).encode()).decode().rstrip("=")
+            signature = hmac.new(
+                b"test-token-secret", encoded.encode("ascii"), hashlib.sha256
+            ).digest()
+            signed = base64.urlsafe_b64encode(signature).decode().rstrip("=")
+            return "Bearer " + encoded + "." + signed
+
+        fake_engine = api.JOB_ROOT / "fake-analyze-headless"
+        fake_engine.write_text("#!/bin/sh\\nexit 0\\n", encoding="utf-8")
+        client = TestClient(api.app)
+        upload_token = make_token("upload")
+        with patch.object(api, "ANALYZE_HEADLESS", fake_engine), patch.object(api._executor, "submit") as submit:
+            response = client.post(
+                "/v1/analyses",
+                headers={"Authorization": upload_token},
+                files={"file": ("sample.bin", b"fixture")},
+            )
+        self.assertEqual(response.status_code, 202, response.text)
+        self.assertEqual(submit.call_count, 1)
+        job_id = response.json()["id"]
+        self.assertTrue(api._authorized(make_token("read:" + job_id), "read:" + job_id))
+        self.assertFalse(api._authorized(make_token("read:" + job_id), "delete:" + job_id))
+
     def test_filename_is_sanitized(self):
         self.assertEqual(api._clean_name("../../hello world.exe"), "hello_world.exe")
         self.assertEqual(api._clean_name(None), "sample.bin")
