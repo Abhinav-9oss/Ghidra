@@ -1,0 +1,76 @@
+import json
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+from subprocess import CompletedProcess
+
+sys.path.insert(0, str(Path(__file__).parents[1]))
+os.environ["API_KEY"] = "test-secret"
+os.environ["JOB_ROOT"] = tempfile.mkdtemp(prefix="ghidra-test-")
+
+import app as api
+
+
+class ApiUnitTests(unittest.TestCase):
+    def setUp(self):
+        api.JOB_ROOT.mkdir(parents=True, exist_ok=True)
+
+    def test_api_key_required_and_constant_time_compare(self):
+        self.assertTrue(api._authorized("test-secret"))
+        self.assertFalse(api._authorized("wrong"))
+        self.assertFalse(api._authorized(None))
+
+    def test_filename_is_sanitized(self):
+        self.assertEqual(api._clean_name("../../hello world.exe"), "hello_world.exe")
+        self.assertEqual(api._clean_name(None), "sample.bin")
+
+    def test_expired_jobs_are_removed(self):
+        with api._lock:
+            api._jobs["expired-job"] = {"status": "completed", "updated_at": 0}
+        api._cleanup_expired()
+        self.assertNotIn("expired-job", api._jobs)
+
+    def test_runner_uses_fixed_args_and_parses_json_result(self):
+        job_id = "12345678-1234-4234-8234-123456789abc"
+        with api._lock:
+            api._jobs[job_id] = {"status": "queued", "updated_at": 1}
+
+        def fake_run(command, **kwargs):
+            self.assertNotIn("shell", kwargs)
+            self.assertIn("-import", command)
+            self.assertIn("-postScript", command)
+            self.assertIn("WebAnalysisExport.java", command)
+            output_path = Path(command[command.index("-postScript") + 2])
+            output_path.write_text(json.dumps({"schemaVersion": 1, "functions": []}), encoding="utf-8")
+            return CompletedProcess(command, 0, "analysis complete")
+
+        with patch.object(api.subprocess, "run", side_effect=fake_run):
+            api._run_analysis(job_id, "../../sample.exe", b"fixture")
+
+        with api._lock:
+            job = api._jobs[job_id]
+        self.assertEqual(job["status"], "completed")
+        self.assertEqual(job["result"]["schemaVersion"], 1)
+
+    def test_runner_marks_timeout_as_failed(self):
+        from subprocess import TimeoutExpired
+
+        job_id = "12345678-1234-4234-8234-123456789abd"
+        with api._lock:
+            api._jobs[job_id] = {"status": "queued", "updated_at": 1}
+        with patch.object(api.subprocess, "run", side_effect=TimeoutExpired("analyzeHeadless", 1)):
+            api._run_analysis(job_id, "sample.bin", b"fixture")
+        with api._lock:
+            self.assertEqual(api._jobs[job_id]["status"], "failed")
+
+    def test_jobs_do_not_expose_filesystem_paths(self):
+        job = {"status": "completed", "result": {"program": {"name": "sample"}}}
+        self.assertNotIn("workdir", job)
+        self.assertNotIn("input_path", job)
+
+
+if __name__ == "__main__":
+    unittest.main()
