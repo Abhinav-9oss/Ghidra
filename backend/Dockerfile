@@ -1,4 +1,4 @@
-FROM eclipse-temurin:25-jre-noble
+FROM eclipse-temurin:25-jdk-noble
 
 ARG GHIDRA_VERSION=12.2
 ARG GHIDRA_BUILD=20261016
