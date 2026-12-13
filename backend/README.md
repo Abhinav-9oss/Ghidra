@@ -14,15 +14,16 @@ From the repository root:
 
 ~~~bash
 export GHIDRA_API_KEY="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
+export GHIDRA_TOKEN_SECRET="$(python3 -c 'import secrets; print(secrets.token_urlsafe(48))')"
 export GHIDRA_CORS_ORIGINS="https://ghidra-site-ten.vercel.app"
 docker compose up --build -d
 ~~~
 
-The first build downloads the official 12.2 public release archive and verifies its SHA-256 digest before extraction. It is a large download. The service listens only on 127.0.0.1:8000 by default; place an authenticated HTTPS reverse proxy in front before exposing it to a network.
+The first build downloads the official 12.2 public release archive and verifies its SHA-256 digest before extraction. It is a large download. The service listens only on 127.0.0.1:8000 by default; place an authenticated HTTPS reverse proxy in front before exposing it to a network. Keep both generated secrets private. The API key is for server-side administration; the token secret signs short-lived, scope-limited browser tokens.
 
 ## API
 
-All version 1 endpoints require the X-API-Key header.
+The capabilities endpoint requires the X-API-Key header. Analysis upload/status/delete endpoints accept either that administrative key or a short-lived scoped bearer token signed by TOKEN_SECRET. The public website obtains scoped tokens through its same-origin Vercel function, so the administrative key and signing secret are never sent to the browser.
 
 - GET /health — service and engine readiness.
 - GET /v1/capabilities — authenticated engine version, feature list, and configured limits.
@@ -41,7 +42,9 @@ The exporter returns bounded memory-block, function, symbol, instruction, and de
 - File names are reduced to a safe basename; server paths are generated independently.
 - Uploads and result payloads have explicit limits.
 - A single worker prevents concurrent memory exhaustion.
-- API-key authentication is mandatory; the compose port is loopback-only by default.
+- API-key authentication is mandatory for capabilities; short-lived HMAC-SHA256 bearer tokens are scoped to one upload or one job's status/deletion.
+- Upload tokens are single-use, expire after 120 seconds, and are validated with constant-time signature comparison.
+- The compose port is loopback-only by default, and the analysis container is attached to an internal network without outbound internet access.
 - Container runs as a non-root user, read-only root filesystem, dropped Linux capabilities, no-new-privileges, bounded memory/CPU/PIDs, and temporary filesystem.
 - Do not expose this service publicly without HTTPS, rate limiting, key rotation, monitoring, and persistent storage design.
 
