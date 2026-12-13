@@ -154,6 +154,25 @@ def startup() -> None:
     Path(os.getenv("HOME", "/tmp/ghidra-home")).mkdir(parents=True, exist_ok=True)
 
 
+@app.get("/v1/capabilities")
+def capabilities(
+    x_api_key: str | None = Header(default=None, alias="X-API-Key"),
+) -> dict[str, Any]:
+    _require_auth(x_api_key)
+    return {
+        "engine": "Ghidra Headless",
+        "version": "12.2",
+        "analysis": ["auto-analysis", "functions", "symbols", "memory-blocks", "instructions", "decompilation"],
+        "limits": {
+            "maxUploadBytes": MAX_UPLOAD_BYTES,
+            "analysisTimeoutSeconds": ANALYSIS_TIMEOUT,
+            "maxQueuedJobs": MAX_QUEUED_JOBS,
+            "resultMaxBytes": 16 * 1024 * 1024,
+        },
+        "persistence": "ephemeral",
+    }
+
+
 @app.get("/health")
 def health() -> dict[str, Any]:
     if not ANALYZE_HEADLESS.is_file():
@@ -215,6 +234,7 @@ def get_analysis(
     x_api_key: str | None = Header(default=None, alias="X-API-Key"),
 ) -> dict[str, Any]:
     _require_auth(x_api_key)
+    _cleanup_expired()
     try:
         uuid.UUID(job_id)
     except ValueError:
@@ -236,6 +256,7 @@ def delete_analysis(
     x_api_key: str | None = Header(default=None, alias="X-API-Key"),
 ) -> None:
     _require_auth(x_api_key)
+    _cleanup_expired()
     try:
         uuid.UUID(job_id)
     except ValueError:
