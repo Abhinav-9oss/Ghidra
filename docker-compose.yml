@@ -8,6 +8,7 @@ services:
         GHIDRA_SHA256: "2c2cd776db3c1f6a097ba418922378ac3649cadd5e844a6f5f088ae628a7be67"
     environment:
       API_KEY: ${GHIDRA_API_KEY:?Set GHIDRA_API_KEY before starting the API}
+      TOKEN_SECRET: ${GHIDRA_TOKEN_SECRET:?Set GHIDRA_TOKEN_SECRET before starting the API}
       HOME: /tmp/ghidra-home
       MAX_QUEUED_JOBS: "4"
       MAX_UPLOAD_BYTES: "67108864"
