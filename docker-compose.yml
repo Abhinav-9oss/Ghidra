@@ -11,6 +11,7 @@ services:
       TOKEN_SECRET: ${GHIDRA_TOKEN_SECRET:?Set GHIDRA_TOKEN_SECRET before starting the API}
       HOME: /tmp/ghidra-home
       MAX_QUEUED_JOBS: "4"
+      MAX_UPLOADS_PER_HOUR: "10"
       MAX_UPLOAD_BYTES: "67108864"
       ANALYSIS_TIMEOUT_SECONDS: "180"
       JOB_RETENTION_SECONDS: "3600"
