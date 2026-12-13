@@ -26,8 +26,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Install API dependencies
-        run: pip install -r backend/requirements.txt
+      - name: Install API and test dependencies
+        run: pip install -r backend/requirements-test.txt
       - name: Compile Python sources
         run: python -m compileall -q backend
       - name: Run unit tests
@@ -48,6 +48,7 @@ jobs:
             --tmpfs /tmp:size=2g,mode=1777 \
             -p 127.0.0.1:8000:8000 \
             -e API_KEY=ci-test-key \
+            -e GHIDRA_DEBUG_LOGS=1 \
             -e HOME=/tmp/ghidra-home \
             ghidra-engine
       - name: Wait for engine readiness
