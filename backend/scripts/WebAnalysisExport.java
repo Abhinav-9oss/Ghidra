@@ -18,7 +18,7 @@ public class WebAnalysisExport extends GhidraScript {
     private static final int MAX_FUNCTIONS = 500;
     private static final int MAX_SYMBOLS = 1000;
     private static final int MAX_INSTRUCTIONS = 2000;
-    private static final int MAX_DECOMPILES = 30;
+    private static final int MAX_DECOMPILES = 20;
 
     private String q(String value) {
         if (value == null) return "null";
@@ -92,7 +92,7 @@ public class WebAnalysisExport extends GhidraScript {
                 .append(",\"decompiled\":");
             String cCode = "";
             if (decompilerReady && !function.isExternal() && count <= MAX_DECOMPILES) {
-                DecompileResults result = decompiler.decompileFunction(function, 12, monitor);
+                DecompileResults result = decompiler.decompileFunction(function, 5, monitor);
                 if (result != null && result.decompileCompleted() && result.getDecompiledFunction() != null) {
                     cCode = result.getDecompiledFunction().getC();
                 }
