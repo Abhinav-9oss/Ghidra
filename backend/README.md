@@ -31,7 +31,7 @@ The capabilities endpoint requires the X-API-Key header. Analysis upload/status/
 - GET /v1/analyses/{id} — queued/running/completed/failed status and structured results.
 - DELETE /v1/analyses/{id} — remove a completed or failed result.
 
-The default upload limit is 64 MiB, analysis timeout 180 seconds, one analysis at a time, and result limit 16 MiB. Temporary input and project files are deleted after processing. Job results are held in memory and expire after one hour; this initial backend does not claim durable project storage.
+The default upload limit is 64 MiB, analysis timeout 180 seconds, one analysis at a time, 10 uploads per client address per hour, and result limit 16 MiB. Temporary input and project files are deleted after processing. Job results are held in memory and expire after one hour; this initial backend does not claim durable project storage.
 
 The exporter returns bounded memory-block, function, symbol, instruction, and decompiler data. It does not expose arbitrary Ghidra scripting or command execution through the API.
 
