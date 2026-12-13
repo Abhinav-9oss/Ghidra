@@ -4,7 +4,7 @@ ARG GHIDRA_VERSION=12.2
 ARG GHIDRA_BUILD=20261016
 ARG GHIDRA_SHA256=2c2cd776db3c1f6a097ba418922378ac3649cadd5e844a6f5f088ae628a7be67
 
-ENV GHIDRA_HOME=/opt/ghidra GHIDRA_MAXMEM=2G PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+ENV GHIDRA_HOME=/opt/ghidra/current GHIDRA_MAXMEM=2G PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl unzip python3 python3-venv libfontconfig1 libxrender1 libxtst6 libxi6 libxext6 libx11-6 && rm -rf /var/lib/apt/lists/* && mkdir -p /opt/ghidra /tmp/ghidra-download && curl --fail --location --retry 3 "https://github.com/NationalSecurityAgency/ghidra/releases/download/Ghidra_${GHIDRA_VERSION}_build/ghidra_${GHIDRA_VERSION}_PUBLIC_${GHIDRA_BUILD}.zip" -o /tmp/ghidra-download/ghidra.zip && echo "${GHIDRA_SHA256}  /tmp/ghidra-download/ghidra.zip" | sha256sum --check - && unzip -q /tmp/ghidra-download/ghidra.zip -d /opt/ghidra && mv "/opt/ghidra/ghidra_${GHIDRA_VERSION}_PUBLIC" /opt/ghidra/current && rm -rf /tmp/ghidra-download
 
