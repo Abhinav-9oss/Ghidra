@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import base64
+import hashlib
 import hmac
 import json
 import os
@@ -27,6 +29,7 @@ MAX_QUEUED_JOBS = int(os.getenv("MAX_QUEUED_JOBS", "4"))
 ANALYSIS_TIMEOUT = int(os.getenv("ANALYSIS_TIMEOUT_SECONDS", "180"))
 JOB_RETENTION = int(os.getenv("JOB_RETENTION_SECONDS", "3600"))
 API_KEY = os.getenv("API_KEY", "")
+TOKEN_SECRET = os.getenv("TOKEN_SECRET", "")
 CORS_ORIGINS = [x.strip() for x in os.getenv("CORS_ORIGINS", "http://localhost:3000").split(",") if x.strip()]
 
 app = FastAPI(title="Ghidra Headless Analysis API", version="0.1.0")
@@ -35,11 +38,12 @@ app.add_middleware(
     allow_origins=CORS_ORIGINS,
     allow_credentials=False,
     allow_methods=["GET", "POST", "DELETE"],
-    allow_headers=["Content-Type", "X-API-Key"],
+    allow_headers=["Content-Type", "X-API-Key", "Authorization"],
 )
 
 _jobs: dict[str, dict[str, Any]] = {}
 _lock = threading.Lock()
+_used_upload_nonces: dict[str, int] = {}
 _executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="ghidra-analysis")
 
 
@@ -48,13 +52,48 @@ class JobAccepted(BaseModel):
     status: str
 
 
-def _authorized(key: str | None) -> bool:
-    return bool(API_KEY) and bool(key) and hmac.compare_digest(API_KEY, key)
+def _b64url_decode(value: str) -> bytes:
+    return base64.urlsafe_b64decode(value + ("=" * (-len(value) % 4)))
 
 
-def _require_auth(key: str | None) -> None:
-    if not _authorized(key):
-        raise HTTPException(status_code=401, detail="A valid API key is required.")
+def _authorized(key: str | None, scope: str | None = None) -> bool:
+    if API_KEY and key and hmac.compare_digest(API_KEY, key):
+        return True
+    if not TOKEN_SECRET or not key or not key.startswith("Bearer "):
+        return False
+    token = key[7:]
+    parts = token.split(".")
+    if len(parts) != 2:
+        return False
+    payload_part, signature_part = parts
+    try:
+        expected = hmac.new(TOKEN_SECRET.encode("utf-8"), payload_part.encode("ascii"), hashlib.sha256).digest()
+        if not hmac.compare_digest(expected, _b64url_decode(signature_part)):
+            return False
+        payload = json.loads(_b64url_decode(payload_part))
+        now = int(time.time())
+        expiry = int(payload.get("exp", 0))
+        nonce = str(payload.get("nonce", ""))
+        if expiry < now or expiry > now + 300 or not nonce:
+            return False
+        if scope is None or payload.get("scope") != scope:
+            return False
+        if scope == "upload":
+            with _lock:
+                for old_nonce, old_expiry in list(_used_upload_nonces.items()):
+                    if old_expiry < now:
+                        _used_upload_nonces.pop(old_nonce, None)
+                if nonce in _used_upload_nonces:
+                    return False
+                _used_upload_nonces[nonce] = expiry
+        return True
+    except (ValueError, TypeError, json.JSONDecodeError):
+        return False
+
+
+def _require_auth(key: str | None, scope: str | None = None) -> None:
+    if not _authorized(key, scope):
+        raise HTTPException(status_code=401, detail="A valid API key or scoped token is required.")
 
 
 def _clean_name(filename: str | None) -> str:
@@ -232,8 +271,9 @@ async def create_analysis(
 def get_analysis(
     job_id: str,
     x_api_key: str | None = Header(default=None, alias="X-API-Key"),
+    authorization: str | None = Header(default=None, alias="Authorization"),
 ) -> dict[str, Any]:
-    _require_auth(x_api_key)
+    _require_auth(x_api_key or authorization, f"read:{job_id}")
     _cleanup_expired()
     try:
         uuid.UUID(job_id)
@@ -254,8 +294,9 @@ def get_analysis(
 def delete_analysis(
     job_id: str,
     x_api_key: str | None = Header(default=None, alias="X-API-Key"),
+    authorization: str | None = Header(default=None, alias="Authorization"),
 ) -> None:
-    _require_auth(x_api_key)
+    _require_auth(x_api_key or authorization, f"delete:{job_id}")
     _cleanup_expired()
     try:
         uuid.UUID(job_id)
