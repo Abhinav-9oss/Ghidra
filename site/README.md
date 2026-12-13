@@ -23,6 +23,10 @@ Open index.html in a modern browser. Capstone.js is loaded from a pinned jsDeliv
 
 Selected file bytes are read in the browser tab and are not uploaded by this application. The application does not execute, emulate, patch or modify selected binaries. The file input is limited to 100 MB. Analyze only software you own or are authorized to inspect.
 
+## Optional full-engine backend
+
+The repository also includes an optional Docker-based Ghidra Headless API under `backend/`. It uses the official Ghidra 12.2 distribution and JDK 25, with bounded analysis jobs and a structured exporter for functions, symbols, memory blocks, instructions, and decompiler output. See `backend/README.md` for setup. This service is not currently hosted or connected to the public browser UI; it requires a separate machine/container with at least 6 GB memory available.
+
 ## Important scope
 
 This is not a browser port of the full Ghidra desktop engine. It does not currently provide Ghidra's decompiler, full function recovery, symbol database, control-flow graphs, p-code, scripting environment, project persistence, collaboration or extension ecosystem. Universal/fat Mach-O binaries and some uncommon executable variants are not parsed. Disassembly is limited to the supported architectures/modes exposed by the bundled Capstone build and the code section detected by the lightweight format parsers.
