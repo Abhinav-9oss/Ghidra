@@ -28,3 +28,9 @@ services:
     mem_limit: 6g
     cpus: 2
     restart: unless-stopped
+    networks:
+      - ghidra-isolated
+
+networks:
+  ghidra-isolated:
+    internal: true
