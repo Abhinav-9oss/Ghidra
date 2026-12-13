@@ -33,3 +33,76 @@ jobs:
       - name: Run unit tests
         working-directory: backend
         run: python -m unittest discover -s tests -v
+
+  ghidra-engine-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build pinned Ghidra engine image
+        run: docker build --pull -t ghidra-engine ./backend
+      - name: Start isolated engine container
+        run: |
+          docker run -d --name ghidra-smoke \
+            --memory=6g --cpus=2 \
+            --tmpfs /tmp:size=2g,mode=1777 \
+            -p 127.0.0.1:8000:8000 \
+            -e API_KEY=ci-test-key \
+            -e HOME=/tmp/ghidra-home \
+            ghidra-engine
+      - name: Wait for engine readiness
+        run: |
+          for i in $(seq 1 180); do
+            if curl --fail --silent http://127.0.0.1:8000/health >/dev/null; then
+              exit 0
+            fi
+            sleep 2
+          done
+          docker logs ghidra-smoke
+          exit 1
+      - name: Analyze harmless synthetic ELF fixture
+        run: |
+          cat > /tmp/fixture.s <<'EOF'
+          .section .text
+          .globl _start
+          .type _start,@function
+          _start:
+            mov $60,%rax
+            xor %rdi,%rdi
+            syscall
+          .size _start,.-_start
+          EOF
+          as --64 -o /tmp/fixture.o /tmp/fixture.s
+          ld -o /tmp/fixture.elf /tmp/fixture.o
+          accepted=$(curl --fail --silent --show-error \
+            -H "X-API-Key: ci-test-key" \
+            -F "file=@/tmp/fixture.elf" \
+            http://127.0.0.1:8000/v1/analyses)
+          job_id=$(echo "$accepted" | jq -r .id)
+          test -n "$job_id" && test "$job_id" != "null"
+          for i in $(seq 1 180); do
+            result=$(curl --fail --silent \
+              -H "X-API-Key: ci-test-key" \
+              "http://127.0.0.1:8000/v1/analyses/$job_id")
+            state=$(echo "$result" | jq -r .status)
+            if [ "$state" = "completed" ]; then
+              echo "$result" | jq -e \
+                '.result.program.language and (.result.functions | length > 0) and (.result.instructions | length > 0)'
+              exit 0
+            fi
+            if [ "$state" = "failed" ]; then
+              echo "$result" | jq .
+              docker logs ghidra-smoke
+              exit 1
+            fi
+            sleep 2
+          done
+          docker logs ghidra-smoke
+          echo "Ghidra analysis job timed out."
+          exit 1
+      - name: Container logs on failure
+        if: failure()
+        run: docker logs ghidra-smoke || true
+      - name: Remove engine container
+        if: always()
+        run: docker rm -f ghidra-smoke || true
