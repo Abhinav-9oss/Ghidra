@@ -52,4 +52,14 @@ The exporter returns bounded memory-block, function, symbol, instruction, and de
 
 Ghidra 12.2 requires JDK 25. The image pins the public release archive and validates its published SHA-256 before use. Review upstream security advisories and upgrade the pinned release deliberately.
 
-This backend is optional and is not yet connected to the public browser UI. It is a deployable integration foundation, not a claim that the public site now has full desktop-Ghidra parity.
+## Connect the public Vercel website
+
+After hosting this API behind a public HTTPS reverse proxy, configure these Vercel project environment variables (Production and Preview as appropriate):
+
+- GHIDRA_ENGINE_URL — public HTTPS base URL of the backend, without a trailing slash.
+- GHIDRA_API_KEY — same value as the backend API_KEY.
+- GHIDRA_TOKEN_SECRET — same value as the backend TOKEN_SECRET.
+
+On the backend, set CORS_ORIGINS to the exact website origin(s), API_KEY to a long random secret, and TOKEN_SECRET to a different long random secret. The browser UI checks the same-origin /api/engine route, obtains short-lived scoped tokens from /api/engine-token, then uploads directly to the configured backend. The administrative API key and token-signing secret are never exposed to browser JavaScript. Do not configure a public backend without HTTPS and reverse-proxy rate limiting.
+
+This backend and UI integration are implemented in this branch, but the backend is not hosted and the Vercel environment variables are not configured. The Full Ghidra tab therefore remains unavailable on the public deployment until a suitable runtime is provisioned. This is not a claim of full desktop-Ghidra parity.
