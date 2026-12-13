@@ -72,6 +72,13 @@ def _cleanup_expired() -> None:
         ]
         for job_id in expired:
             _jobs.pop(job_id, None)
+        terminal = sorted(
+            ((job["updated_at"], job_id) for job_id, job in _jobs.items()
+             if job["status"] in {"completed", "failed"}),
+            reverse=True,
+        )
+        for _, job_id in terminal[8:]:
+            _jobs.pop(job_id, None)
 
 
 def _run_analysis(job_id: str, original_name: str, payload: bytes) -> None:
@@ -101,14 +108,17 @@ def _run_analysis(job_id: str, original_name: str, payload: bytes) -> None:
             if job_id not in _jobs:
                 return
             _jobs[job_id].update(status="running", updated_at=time.time())
-        completed = subprocess.run(
-            command, cwd=workdir, env=env, text=True,
-            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-            timeout=ANALYSIS_TIMEOUT + 120, check=False,
-        )
+        log_path = workdir / "ghidra.log"
+        with log_path.open("wb") as log_file:
+            completed = subprocess.run(
+                command, cwd=workdir, env=env,
+                stdout=log_file, stderr=subprocess.STDOUT,
+                timeout=ANALYSIS_TIMEOUT + 120, check=False,
+            )
+        log_tail = log_path.read_bytes()[-12000:].decode("utf-8", errors="replace")
         if completed.returncode != 0:
             raise RuntimeError(
-                f"Ghidra exited with status {completed.returncode}: {completed.stdout[-12000:]}"
+                f"Ghidra exited with status {completed.returncode}: {log_tail}"
             )
         if not output.is_file():
             raise RuntimeError("Ghidra completed without producing its structured result.")
@@ -119,7 +129,7 @@ def _run_analysis(job_id: str, original_name: str, payload: bytes) -> None:
             if job_id in _jobs:
                 _jobs[job_id].update(
                     status="completed", result=result, updated_at=time.time(),
-                    log=completed.stdout[-4000:],
+                    log=log_tail[-4000:],
                 )
     except subprocess.TimeoutExpired:
         with _lock:
@@ -141,6 +151,7 @@ def _run_analysis(job_id: str, original_name: str, payload: bytes) -> None:
 @app.on_event("startup")
 def startup() -> None:
     JOB_ROOT.mkdir(parents=True, exist_ok=True)
+    Path(os.getenv("HOME", "/tmp/ghidra-home")).mkdir(parents=True, exist_ok=True)
 
 
 @app.get("/health")
@@ -186,6 +197,9 @@ async def create_analysis(
 
     job_id = str(uuid.uuid4())
     with _lock:
+        active = sum(job["status"] in {"queued", "running"} for job in _jobs.values())
+        if active >= MAX_QUEUED_JOBS:
+            raise HTTPException(status_code=429, detail="Analysis queue is full. Try again later.")
         _jobs[job_id] = {
             "status": "queued", "created_at": time.time(), "updated_at": time.time()
         }
