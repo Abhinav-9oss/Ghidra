@@ -1,0 +1,38 @@
+services:
+  ghidra-engine:
+    build:
+      context: ./backend
+      args:
+        GHIDRA_VERSION: "12.2"
+        GHIDRA_BUILD: "20261016"
+        GHIDRA_SHA256: "2c2cd776db3c1f6a097ba418922378ac3649cadd5e844a6f5f088ae628a7be67"
+    environment:
+      API_KEY: ${GHIDRA_API_KEY:?Set GHIDRA_API_KEY before starting the API}
+      TOKEN_SECRET: ${GHIDRA_TOKEN_SECRET:?Set GHIDRA_TOKEN_SECRET before starting the API}
+      HOME: /tmp/ghidra-home
+      MAX_QUEUED_JOBS: "4"
+      MAX_UPLOADS_PER_HOUR: "10"
+      MAX_UPLOAD_BYTES: "67108864"
+      ANALYSIS_TIMEOUT_SECONDS: "180"
+      JOB_RETENTION_SECONDS: "3600"
+      GHIDRA_MAXMEM: "2G"
+      CORS_ORIGINS: ${GHIDRA_CORS_ORIGINS:-http://localhost:3000}
+    ports:
+      - "127.0.0.1:8000:8000"
+    read_only: true
+    tmpfs:
+      - /tmp:size=2g,mode=1777
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    pids_limit: 256
+    mem_limit: 6g
+    cpus: 2
+    restart: unless-stopped
+    networks:
+      - ghidra-isolated
+
+networks:
+  ghidra-isolated:
+    internal: true
