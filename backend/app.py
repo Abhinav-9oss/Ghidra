@@ -16,7 +16,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, File, Header, HTTPException, UploadFile
+from fastapi import FastAPI, File, Header, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
@@ -26,6 +26,7 @@ SCRIPT_DIR = Path(__file__).parent / "scripts"
 JOB_ROOT = Path(os.getenv("JOB_ROOT", "/tmp/ghidra-jobs"))
 MAX_UPLOAD_BYTES = int(os.getenv("MAX_UPLOAD_BYTES", str(64 * 1024 * 1024)))
 MAX_QUEUED_JOBS = int(os.getenv("MAX_QUEUED_JOBS", "4"))
+MAX_UPLOADS_PER_HOUR = int(os.getenv("MAX_UPLOADS_PER_HOUR", "10"))
 ANALYSIS_TIMEOUT = int(os.getenv("ANALYSIS_TIMEOUT_SECONDS", "180"))
 JOB_RETENTION = int(os.getenv("JOB_RETENTION_SECONDS", "3600"))
 API_KEY = os.getenv("API_KEY", "")
@@ -44,6 +45,7 @@ app.add_middleware(
 _jobs: dict[str, dict[str, Any]] = {}
 _lock = threading.Lock()
 _used_upload_nonces: dict[str, int] = {}
+_upload_attempts: dict[str, list[float]] = {}
 _executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="ghidra-analysis")
 
 
@@ -94,6 +96,17 @@ def _authorized(key: str | None, scope: str | None = None) -> bool:
 def _require_auth(key: str | None, scope: str | None = None) -> None:
     if not _authorized(key, scope):
         raise HTTPException(status_code=401, detail="A valid API key or scoped token is required.")
+
+
+def _check_upload_rate(client_ip: str) -> None:
+    now = time.time()
+    cutoff = now - 3600
+    with _lock:
+        attempts = [stamp for stamp in _upload_attempts.get(client_ip, []) if stamp > cutoff]
+        if len(attempts) >= MAX_UPLOADS_PER_HOUR:
+            raise HTTPException(status_code=429, detail="Upload rate limit reached. Try again later.")
+        attempts.append(now)
+        _upload_attempts[client_ip] = attempts
 
 
 def _clean_name(filename: str | None) -> str:
@@ -226,6 +239,7 @@ def health() -> dict[str, Any]:
 
 @app.post("/v1/analyses", response_model=JobAccepted, status_code=202)
 async def create_analysis(
+    request: Request,
     file: UploadFile = File(...),
     x_api_key: str | None = Header(default=None, alias="X-API-Key"),
     authorization: str | None = Header(default=None, alias="Authorization"),
@@ -234,6 +248,7 @@ async def create_analysis(
     _cleanup_expired()
     if not ANALYZE_HEADLESS.is_file():
         raise HTTPException(status_code=503, detail="The Ghidra engine is not installed.")
+    _check_upload_rate(request.client.host if request.client else "unknown")
 
     with _lock:
         active = sum(job["status"] in {"queued", "running"} for job in _jobs.values())
