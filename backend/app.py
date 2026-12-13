@@ -179,7 +179,12 @@ def _run_analysis(job_id: str, original_name: str, payload: bytes) -> None:
                 f"Ghidra exited with status {completed.returncode}: {log_tail}"
             )
         if not output.is_file():
-            raise RuntimeError("Ghidra completed without producing its structured result.")
+            diagnostic = ""
+            if os.getenv("GHIDRA_DEBUG_LOGS") == "1":
+                diagnostic = "\\nHeadless log tail:\\n" + log_tail[-8000:]
+            raise RuntimeError(
+                "Ghidra completed without producing its structured result." + diagnostic
+            )
         if output.stat().st_size > 16 * 1024 * 1024:
             raise RuntimeError("Analysis result exceeded the 16 MiB response limit.")
         result = json.loads(output.read_text(encoding="utf-8"))
