@@ -228,8 +228,9 @@ def health() -> dict[str, Any]:
 async def create_analysis(
     file: UploadFile = File(...),
     x_api_key: str | None = Header(default=None, alias="X-API-Key"),
+    authorization: str | None = Header(default=None, alias="Authorization"),
 ) -> JobAccepted:
-    _require_auth(x_api_key)
+    _require_auth(x_api_key or authorization, "upload")
     _cleanup_expired()
     if not ANALYZE_HEADLESS.is_file():
         raise HTTPException(status_code=503, detail="The Ghidra engine is not installed.")
