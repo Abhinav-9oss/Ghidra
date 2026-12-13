@@ -25,6 +25,7 @@ The first build downloads the official 12.2 public release archive and verifies 
 All version 1 endpoints require the X-API-Key header.
 
 - GET /health — service and engine readiness.
+- GET /v1/capabilities — authenticated engine version, feature list, and configured limits.
 - POST /v1/analyses — multipart field file; returns HTTP 202 and a job ID.
 - GET /v1/analyses/{id} — queued/running/completed/failed status and structured results.
 - DELETE /v1/analyses/{id} — remove a completed or failed result.
