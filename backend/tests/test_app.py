@@ -58,7 +58,7 @@ class ApiUnitTests(unittest.TestCase):
             payload = {
                 "exp": int(api.time.time()) + 120,
                 "scope": scope,
-                "nonce": "nonce-0123456789-" + scope,
+                "nonce": "nonce-0123456789-abcdefgh",
             }
             encoded = base64.urlsafe_b64encode(json.dumps(payload).encode()).decode().rstrip("=")
             signature = hmac.new(
