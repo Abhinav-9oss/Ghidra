@@ -145,4 +145,6 @@ test("website inline JavaScript parses and key workspace controls exist", () => 
   assert.match(html, /id="view-full"/);
   assert.match(html, /id="runFullAnalysis"/);
   assert.match(html, /id="downloadReport"/);
+  assert.match(html, /requestEngineToken\("delete:"\+state\.remoteJobId\)/);
+  assert.match(html, /method:"DELETE"/);
 });
