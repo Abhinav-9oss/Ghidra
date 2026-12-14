@@ -25,7 +25,7 @@ The first build downloads the official 12.2 public release archive and verifies 
 
 The capabilities endpoint requires the X-API-Key header. Analysis upload/status/delete endpoints accept either that administrative key or a short-lived scoped bearer token signed by TOKEN_SECRET. The public website obtains scoped tokens through its same-origin Vercel function, so the administrative key and signing secret are never sent to the browser.
 
-- GET /health — service and engine readiness.
+- GET /health — readiness check; returns HTTP 200 only when the executable Ghidra engine and both server secrets are configured. Configuration status is reported as booleans only.
 - GET /v1/capabilities — authenticated engine version, feature list, and configured limits.
 - POST /v1/analyses — multipart field file; returns HTTP 202 and a job ID.
 - GET /v1/analyses/{id} — queued/running/completed/failed status and structured results.
@@ -43,7 +43,7 @@ The exporter returns bounded memory-block, function, symbol, instruction, and de
 - Uploads and result payloads have explicit limits.
 - A single worker prevents concurrent memory exhaustion.
 - API-key authentication is mandatory for capabilities; short-lived HMAC-SHA256 bearer tokens are scoped to one upload or one job's status/deletion.
-- Upload tokens are single-use, expire after 120 seconds, and are validated with constant-time signature comparison.
+- Upload tokens are single-use, expire after 120 seconds, use bounded strict base64url parsing, and are validated with constant-time signature comparison.
 - The compose port is loopback-only by default, and the analysis container is attached to an internal network without outbound internet access.
 - Container runs as a non-root user, read-only root filesystem, dropped Linux capabilities, no-new-privileges, bounded memory/CPU/PIDs, and temporary filesystem.
 - Do not expose this service publicly without HTTPS, rate limiting, key rotation, monitoring, and persistent storage design.

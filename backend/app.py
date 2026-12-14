@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import base64
+import binascii
 import hashlib
 import hmac
 import json
+import logging
 import os
 import re
 import shutil
@@ -33,6 +35,8 @@ API_KEY = os.getenv("API_KEY", "")
 TOKEN_SECRET = os.getenv("TOKEN_SECRET", "")
 CORS_ORIGINS = [x.strip() for x in os.getenv("CORS_ORIGINS", "http://localhost:3000").split(",") if x.strip()]
 
+logger = logging.getLogger("ghidra.analysis")
+
 app = FastAPI(title="Ghidra Headless Analysis API", version="0.1.0")
 app.add_middleware(
     CORSMiddleware,
@@ -55,7 +59,10 @@ class JobAccepted(BaseModel):
 
 
 def _b64url_decode(value: str) -> bytes:
-    return base64.urlsafe_b64decode(value + ("=" * (-len(value) % 4)))
+    if not value or len(value) > 4096 or not re.fullmatch(r"[A-Za-z0-9_-]+", value):
+        raise ValueError("Invalid base64url value.")
+    padded = value + ("=" * (-len(value) % 4))
+    return base64.b64decode(padded, altchars=b"-_", validate=True)
 
 
 def _authorized(key: str | None, scope: str | None = None) -> bool:
@@ -76,7 +83,7 @@ def _authorized(key: str | None, scope: str | None = None) -> bool:
         now = int(time.time())
         expiry = int(payload.get("exp", 0))
         nonce = str(payload.get("nonce", ""))
-        if expiry < now or expiry > now + 300 or not nonce:
+        if expiry <= now or expiry > now + 300 or not re.fullmatch(r"[A-Za-z0-9_-]{16,128}", nonce):
             return False
         if scope is None or payload.get("scope") != scope:
             return False
@@ -89,7 +96,7 @@ def _authorized(key: str | None, scope: str | None = None) -> bool:
                     return False
                 _used_upload_nonces[nonce] = expiry
         return True
-    except (ValueError, TypeError, json.JSONDecodeError):
+    except (ValueError, TypeError, json.JSONDecodeError, binascii.Error, UnicodeError):
         return False
 
 
@@ -175,16 +182,16 @@ def _run_analysis(job_id: str, original_name: str, payload: bytes) -> None:
             )
         log_tail = log_path.read_bytes()[-12000:].decode("utf-8", errors="replace")
         if completed.returncode != 0:
-            raise RuntimeError(
-                f"Ghidra exited with status {completed.returncode}: {log_tail}"
-            )
+            if os.getenv("GHIDRA_DEBUG_LOGS") == "1":
+                logger.error("Ghidra job %s exited %s. Diagnostic tail:\n%s", job_id, completed.returncode, log_tail[-8000:])
+            raise RuntimeError("Ghidra analysis process failed.")
         if not output.is_file():
             diagnostic = ""
             if os.getenv("GHIDRA_DEBUG_LOGS") == "1":
                 diagnostic = "\nHeadless log tail:\n" + log_tail[-8000:]
-            raise RuntimeError(
-                "Ghidra completed without producing its structured result." + diagnostic
-            )
+            if diagnostic:
+                logger.error("Ghidra job %s produced no result. %s", job_id, diagnostic)
+            raise RuntimeError("Ghidra completed without producing its structured result.")
         if output.stat().st_size > 16 * 1024 * 1024:
             raise RuntimeError("Analysis result exceeded the 16 MiB response limit.")
         result = json.loads(output.read_text(encoding="utf-8"))
@@ -192,7 +199,6 @@ def _run_analysis(job_id: str, original_name: str, payload: bytes) -> None:
             if job_id in _jobs:
                 _jobs[job_id].update(
                     status="completed", result=result, updated_at=time.time(),
-                    log=log_tail[-4000:],
                 )
     except subprocess.TimeoutExpired:
         with _lock:
@@ -201,11 +207,14 @@ def _run_analysis(job_id: str, original_name: str, payload: bytes) -> None:
                     status="failed", error="Analysis exceeded the hard execution timeout.",
                     updated_at=time.time(),
                 )
-    except Exception as exc:
+    except Exception:
+        logger.exception("Ghidra analysis job %s failed.", job_id)
         with _lock:
             if job_id in _jobs:
                 _jobs[job_id].update(
-                    status="failed", error=str(exc)[:12000], updated_at=time.time(),
+                    status="failed",
+                    error="Analysis failed. The engine could not produce a valid result.",
+                    updated_at=time.time(),
                 )
     finally:
         shutil.rmtree(workdir, ignore_errors=True)
@@ -238,13 +247,24 @@ def capabilities(
 
 @app.get("/health")
 def health() -> dict[str, Any]:
-    if not ANALYZE_HEADLESS.is_file():
-        raise HTTPException(status_code=503, detail="Ghidra Headless is not installed.")
+    engine_ready = ANALYZE_HEADLESS.is_file() and os.access(ANALYZE_HEADLESS, os.X_OK)
+    config_ready = bool(API_KEY) and bool(TOKEN_SECRET)
+    if not engine_ready or not config_ready:
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "status": "not_ready",
+                "engine_ready": engine_ready,
+                "api_key_configured": bool(API_KEY),
+                "token_secret_configured": bool(TOKEN_SECRET),
+            },
+        )
     return {
         "status": "ok",
         "engine": "Ghidra Headless",
         "ghidra_installed": True,
-        "api_key_configured": bool(API_KEY),
+        "api_key_configured": True,
+        "token_secret_configured": True,
     }
 
 
@@ -290,7 +310,12 @@ async def create_analysis(
         _jobs[job_id] = {
             "status": "queued", "created_at": time.time(), "updated_at": time.time()
         }
-    _executor.submit(_run_analysis, job_id, file.filename or "sample.bin", bytes(payload))
+    try:
+        _executor.submit(_run_analysis, job_id, file.filename or "sample.bin", bytes(payload))
+    except RuntimeError:
+        with _lock:
+            _jobs.pop(job_id, None)
+        raise HTTPException(status_code=503, detail="The analysis worker is unavailable. Try again later.")
     return JobAccepted(id=job_id, status="queued")
 
 
@@ -311,7 +336,7 @@ def get_analysis(
         if not job:
             raise HTTPException(status_code=404, detail="Analysis job not found or expired.")
         response = {"id": job_id, "status": job["status"]}
-        for key in ("result", "error", "log"):
+        for key in ("result", "error"):
             if key in job:
                 response[key] = job[key]
         return response

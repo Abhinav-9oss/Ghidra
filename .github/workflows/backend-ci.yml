@@ -1,6 +1,7 @@
 name: Ghidra backend checks
 
 on:
+  workflow_dispatch:
   pull_request:
     paths:
       - "backend/**"
@@ -10,7 +11,8 @@ on:
   push:
     branches:
       - master
-      - "backend/**"
+      - "pok/**"
+      - "website/**"
     paths:
       - "backend/**"
       - "site/**"
@@ -60,6 +62,7 @@ jobs:
             --tmpfs /tmp:size=2g,mode=1777 \
             -p 127.0.0.1:8000:8000 \
             -e API_KEY=ci-test-key \
+            -e TOKEN_SECRET=ci-test-token-secret \
             -e GHIDRA_DEBUG_LOGS=1 \
             -e HOME=/tmp/ghidra-home \
             ghidra-engine
