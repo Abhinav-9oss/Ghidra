@@ -1,6 +1,7 @@
 name: Ghidra backend checks
 
 on:
+  workflow_dispatch:
   pull_request:
     paths:
       - "backend/**"
@@ -10,7 +11,8 @@ on:
   push:
     branches:
       - master
-      - "backend/**"
+      - "pok/**"
+      - "website/**"
     paths:
       - "backend/**"
       - "site/**"
