@@ -151,9 +151,11 @@ class ApiUnitTests(unittest.TestCase):
         from fastapi.testclient import TestClient
 
         client = TestClient(api.app)
-        with patch.object(api, "ANALYZE_HEADLESS", api.JOB_ROOT / "missing-engine"), \\
-             patch.object(api, "API_KEY", "test-secret"), \\
-             patch.object(api, "TOKEN_SECRET", ""):
+        with (
+            patch.object(api, "ANALYZE_HEADLESS", api.JOB_ROOT / "missing-engine"),
+            patch.object(api, "API_KEY", "test-secret"),
+            patch.object(api, "TOKEN_SECRET", ""),
+        ):
             response = client.get("/health")
         self.assertEqual(response.status_code, 503)
         self.assertFalse(response.json()["detail"]["token_secret_configured"])
