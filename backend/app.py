@@ -5,6 +5,7 @@ import binascii
 import hashlib
 import hmac
 import json
+import logging
 import os
 import re
 import shutil
@@ -33,6 +34,8 @@ JOB_RETENTION = int(os.getenv("JOB_RETENTION_SECONDS", "3600"))
 API_KEY = os.getenv("API_KEY", "")
 TOKEN_SECRET = os.getenv("TOKEN_SECRET", "")
 CORS_ORIGINS = [x.strip() for x in os.getenv("CORS_ORIGINS", "http://localhost:3000").split(",") if x.strip()]
+
+logger = logging.getLogger("ghidra.analysis")
 
 app = FastAPI(title="Ghidra Headless Analysis API", version="0.1.0")
 app.add_middleware(
@@ -179,14 +182,16 @@ def _run_analysis(job_id: str, original_name: str, payload: bytes) -> None:
             )
         log_tail = log_path.read_bytes()[-12000:].decode("utf-8", errors="replace")
         if completed.returncode != 0:
+            if os.getenv("GHIDRA_DEBUG_LOGS") == "1":
+                logger.error("Ghidra job %s exited %s. Diagnostic tail:\n%s", job_id, completed.returncode, log_tail[-8000:])
             raise RuntimeError("Ghidra analysis process failed.")
         if not output.is_file():
             diagnostic = ""
             if os.getenv("GHIDRA_DEBUG_LOGS") == "1":
                 diagnostic = "\nHeadless log tail:\n" + log_tail[-8000:]
-            raise RuntimeError(
-                "Ghidra completed without producing its structured result." + diagnostic
-            )
+            if diagnostic:
+                logger.error("Ghidra job %s produced no result. %s", job_id, diagnostic)
+            raise RuntimeError("Ghidra completed without producing its structured result.")
         if output.stat().st_size > 16 * 1024 * 1024:
             raise RuntimeError("Analysis result exceeded the 16 MiB response limit.")
         result = json.loads(output.read_text(encoding="utf-8"))
@@ -194,7 +199,6 @@ def _run_analysis(job_id: str, original_name: str, payload: bytes) -> None:
             if job_id in _jobs:
                 _jobs[job_id].update(
                     status="completed", result=result, updated_at=time.time(),
-                    log=log_tail[-4000:],
                 )
     except subprocess.TimeoutExpired:
         with _lock:
@@ -203,7 +207,8 @@ def _run_analysis(job_id: str, original_name: str, payload: bytes) -> None:
                     status="failed", error="Analysis exceeded the hard execution timeout.",
                     updated_at=time.time(),
                 )
-    except Exception as exc:
+    except Exception:
+        logger.exception("Ghidra analysis job %s failed.", job_id)
         with _lock:
             if job_id in _jobs:
                 _jobs[job_id].update(
