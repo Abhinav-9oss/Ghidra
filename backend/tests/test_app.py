@@ -58,7 +58,7 @@ class ApiUnitTests(unittest.TestCase):
             payload = {
                 "exp": int(api.time.time()) + 120,
                 "scope": scope,
-                "nonce": "nonce-" + scope,
+                "nonce": "nonce-0123456789-" + scope,
             }
             encoded = base64.urlsafe_b64encode(json.dumps(payload).encode()).decode().rstrip("=")
             signature = hmac.new(
@@ -130,6 +130,33 @@ class ApiUnitTests(unittest.TestCase):
         job = {"status": "completed", "result": {"program": {"name": "sample"}}}
         self.assertNotIn("workdir", job)
         self.assertNotIn("input_path", job)
+
+
+    def test_scoped_tokens_reject_expired_and_malformed_payloads(self):
+        expired = {
+            "exp": int(api.time.time()),
+            "scope": "upload",
+            "nonce": "nonce-0123456789",
+        }
+        encoded = base64.urlsafe_b64encode(json.dumps(expired).encode()).decode().rstrip("=")
+        signature = hmac.new(
+            b"test-token-secret", encoded.encode("ascii"), hashlib.sha256
+        ).digest()
+        signed = base64.urlsafe_b64encode(signature).decode().rstrip("=")
+        self.assertFalse(api._authorized("Bearer " + encoded + "." + signed, "upload"))
+        self.assertFalse(api._authorized("Bearer !!!.???", "upload"))
+        self.assertFalse(api._authorized("Bearer " + ("A" * 5000) + ".bad", "upload"))
+
+    def test_health_requires_engine_and_both_server_secrets(self):
+        from fastapi.testclient import TestClient
+
+        client = TestClient(api.app)
+        with patch.object(api, "ANALYZE_HEADLESS", api.JOB_ROOT / "missing-engine"), \\
+             patch.object(api, "API_KEY", "test-secret"), \\
+             patch.object(api, "TOKEN_SECRET", ""):
+            response = client.get("/health")
+        self.assertEqual(response.status_code, 503)
+        self.assertFalse(response.json()["detail"]["token_secret_configured"])
 
 
 if __name__ == "__main__":
